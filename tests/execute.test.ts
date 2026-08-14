@@ -120,4 +120,22 @@ describe('notify execute (HTTP)', () => {
     // aborted before dispatch → fetch never called
     expect(mockFetch).not.toHaveBeenCalled()
   })
+
+  it('webhook channel POSTs to endpoint directly (no /topic), body without ntfy fields', async () => {
+    const mockFetch = vi.fn(async () => new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', mockFetch)
+    const { ctx } = await setup({ endpoint: 'https://hooks.example.com/x', channel: 'webhook' })
+    const result = await ctx.tools.execute({
+      signal,
+      callId: CallId('c1'),
+      name: 'notify',
+      arguments: { message: 'hello', title: 'T' },
+    })
+    const [url, opts] = mockFetch.mock.calls[0]
+    expect(String(url)).toBe('https://hooks.example.com/x')
+    expect((opts as RequestInit).method).toBe('POST')
+    const body = JSON.parse((opts as RequestInit).body as string)
+    expect(body).toEqual({ message: 'hello', title: 'T' })
+    expect(result.value).toEqual({ ok: true, status: 200, channel: 'webhook' })
+  })
 })

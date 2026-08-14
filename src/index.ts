@@ -15,6 +15,8 @@ export interface Config {
   timeoutMs: number
   /** Optional credential reference (env-var style name) for a Bearer token. */
   tokenRef?: string
+  /** Channel type: 'ntfy' appends /topic and sends ntfy fields; 'webhook' POSTs to endpoint directly. */
+  channel?: 'ntfy' | 'webhook'
 }
 
 /** Runtime configuration schema for the notify tool plugin. */
@@ -23,6 +25,7 @@ export const Config: z<Config> = z.object({
   defaultTopic: z.string().default('dsh-alerts'),
   timeoutMs: z.number().default(10000),
   tokenRef: z.string(),
+  channel: z.union(['ntfy', 'webhook']).default('ntfy'),
 })
 
 export function apply(ctx: Context, config: Config) {
@@ -57,8 +60,10 @@ export function apply(ctx: Context, config: Config) {
       }],
     },
     async execute(args, exec) {
-      const topic = args.topic ?? config.defaultTopic
-      const url = `${config.endpoint}/${topic}`
+      const channel = config.channel ?? 'ntfy'
+      const url = channel === 'webhook'
+        ? config.endpoint
+        : `${config.endpoint}/${args.topic ?? config.defaultTopic}`
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (config.tokenRef) {
@@ -66,12 +71,14 @@ export function apply(ctx: Context, config: Config) {
         if (resolved) headers['Authorization'] = `Bearer ${resolved.value}`
       }
 
-      const body = JSON.stringify({
-        topic,
-        message: args.message,
-        title: args.title,
-        priority: args.priority ?? 'default',
-      })
+      const body = channel === 'webhook'
+        ? JSON.stringify({ message: args.message, title: args.title })
+        : JSON.stringify({
+            topic: args.topic ?? config.defaultTopic,
+            message: args.message,
+            title: args.title,
+            priority: args.priority ?? 'default',
+          })
 
       const timeoutSignal = AbortSignal.timeout(config.timeoutMs)
       const combined = AbortSignal.any([exec.signal, timeoutSignal])
@@ -79,7 +86,7 @@ export function apply(ctx: Context, config: Config) {
       try {
         const res = await fetch(url, { method: 'POST', headers, body, signal: combined })
         const status = res.status
-        return { ok: status >= 200 && status < 300, status, channel: 'ntfy' }
+        return { ok: status >= 200 && status < 300, status, channel }
       } catch (err) {
         // Infrastructure failure (network, timeout, abort) → throw; registry marks isError.
         throw err
