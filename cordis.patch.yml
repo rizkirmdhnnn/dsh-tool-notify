@@ -1,0 +1,4 @@
+# dsh-tool-notify bundle layer: insert the notify tool row.
+- insert:
+    - id: notify
+      name: 'dsh-tool-notify'
