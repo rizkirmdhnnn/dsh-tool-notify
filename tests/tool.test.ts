@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { CallId } from '@deepseek-ai/dsh-llm'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -12,12 +12,24 @@ async function setup(config: Partial<Config> = {}) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  // plugin injects credentials; provide a stub service so load succeeds
+  ;(ctx as unknown as { provide: (name: string, value: unknown) => void }).provide('credentials', {
+    resolve: async () => undefined,
+    describe: async () => ({ configured: false }),
+    set: async () => undefined,
+    unset: async () => undefined,
+  })
   await ctx.plugin(NotifyPlugin, config)
   return ctx
 }
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 describe('notify tool registration', () => {
   it('registers a callable notify tool', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 200 })))
     const ctx = await setup()
     const result = await ctx.tools.execute({
       signal,
@@ -25,7 +37,8 @@ describe('notify tool registration', () => {
       name: 'notify',
       arguments: { message: 'hello' },
     })
-    expect(result.value).toEqual({ ok: true, status: 0, channel: 'dsh-alerts' })
+    expect(result.isError).toBe(false)
+    expect(result.value).toEqual({ ok: true, status: 200, channel: 'ntfy' })
   })
 
   it('exposes the tool schema to system-prompt assembly', async () => {

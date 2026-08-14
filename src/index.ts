@@ -1,9 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
 
 export const name = 'dsh-tool-notify'
-export const inject = ['tools']
+export const inject = ['tools', 'credentials']
 
 export interface Config {
   /** Base URL of the notification endpoint (ntfy server or generic webhook). */
@@ -55,9 +56,34 @@ export function apply(ctx: Context, config: Config) {
           : `Notify failed (HTTP ${value.status})`,
       }],
     },
-    async execute(_args, _exec) {
-      // stub for now — real HTTP lands in the next task
-      return { ok: true, status: 0, channel: config.defaultTopic }
+    async execute(args, exec) {
+      const topic = args.topic ?? config.defaultTopic
+      const url = `${config.endpoint}/${topic}`
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (config.tokenRef) {
+        const resolved = await ctx.credentials.resolve(credentialRef(config.tokenRef))
+        if (resolved) headers['Authorization'] = `Bearer ${resolved.value}`
+      }
+
+      const body = JSON.stringify({
+        topic,
+        message: args.message,
+        title: args.title,
+        priority: args.priority ?? 'default',
+      })
+
+      const timeoutSignal = AbortSignal.timeout(config.timeoutMs)
+      const combined = AbortSignal.any([exec.signal, timeoutSignal])
+
+      try {
+        const res = await fetch(url, { method: 'POST', headers, body, signal: combined })
+        const status = res.status
+        return { ok: status >= 200 && status < 300, status, channel: 'ntfy' }
+      } catch (err) {
+        // Infrastructure failure (network, timeout, abort) → throw; registry marks isError.
+        throw err
+      }
     },
   }))
 }
