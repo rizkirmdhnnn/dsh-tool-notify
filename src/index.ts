@@ -92,5 +92,11 @@ export function apply(ctx: Context, config: Config) {
         throw err
       }
     },
+    presentCall: (args) => ({
+      card: 'generic',
+      title: args.title ?? 'Notify',
+      kind: 'other',
+      content: [{ type: 'text', text: args.message }],
+    }),
   }))
 }

@@ -49,4 +49,14 @@ describe('notify tool registration', () => {
     expect(notify!.description).toContain('notification')
     expect(notify!.parameters.properties).toHaveProperty('message')
   })
+
+  it('presentCall renders a generic card with title and message content', async () => {
+    const ctx = await setup()
+    const definition = (ctx.tools as unknown as {
+      get: (name: string) => { presentCall?: (args: Record<string, unknown>) => unknown } | undefined
+    }).get('notify')
+    expect(definition?.presentCall).toBeTypeOf('function')
+    const view = definition!.presentCall!({ message: 'hi', title: 'T' })
+    expect(view).toMatchObject({ card: 'generic', title: 'T' })
+  })
 })
